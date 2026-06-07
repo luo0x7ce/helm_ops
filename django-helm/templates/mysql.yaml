@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    {{- include "django.labels" . | nindent 4 }}
+    component: mysql 
+  name: {{ include "django.name" . }}-mysql
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+       component: mysql
+  template:
+    metadata:
+      labels:
+        component: mysql
+    spec:
+      containers:
+      - image: {{ .Values.mysql.image }}:{{ .Values.mysql.tag }}
+        imagePullPolicy: IfNotPresent
+        name: mysql
+        env:
+        - name: MYSQL_ROOT_PASSWORD
+          valueFrom:
+             secretKeyRef:
+                 name: mysql-secret
+                 key: root-password     
+        - name: MYSQL_DATABASE
+          valueFrom:
+             secretKeyRef:
+                name: mysql-secret
+                key: database
+
+        - name: MYSQL_USER
+          valueFrom:
+             secretKeyRef:
+                name: mysql-secret
+                key: user
+        - name: MYSQL_PASSWORD
+          valueFrom:
+             secretKeyRef:
+                name: mysql-secret
+                key: user-password
+        ports:
+        - containerPort: {{ .Values.mysql.port }}
+          name: mysql
+        volumeMounts:
+        - name: mysql-data
+          mountPath: /var/lib/mysql
+  volumeClaimTemplates:                  # 动态创建 PVC
+  - metadata:
+          name: mysql-data
+    spec:
+          accessModes: [ "ReadWriteOnce" ]
+          storageClassName: "nfs-storage"       # 根据集群修改
+          resources:
+            requests:
+             storage: 2Gi
+---
+# 3. Headless Service（为 StatefulSet 提供稳定网络标识）
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "django.name" . }}-mysql-svc
+  labels:
+    {{- include "django.labels" . | nindent 4 }}
+spec:
+  ports:
+  - port: {{ .Values.mysql.port  }}
+    name: {{ include "django.name" . }}-mysql
+  clusterIP: None                        # Headless
+  selector:
+     component: mysql
